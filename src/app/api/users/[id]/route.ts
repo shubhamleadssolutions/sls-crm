@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSessionUser, hashPassword } from '@/lib/auth';
+import { getSessionUser, hashPassword, invalidateUserCache } from '@/lib/auth';
 
 const CAN_MANAGE_USERS = ['ADMIN', 'CEO', 'IT_ADMIN'];
 
@@ -46,6 +46,8 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
       },
     });
 
+    invalidateUserCache(params.id);
+
     await prisma.auditLog.create({
       data: {
         userId: sessionUser.id,
@@ -88,6 +90,10 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
       where: { id: params.id },
       data: { isActive: false },
     });
+
+    invalidateUserCache(params.id);
+
+    invalidateUserCache(params.id);
 
     await prisma.auditLog.create({
       data: {

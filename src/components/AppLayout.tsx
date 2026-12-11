@@ -85,34 +85,51 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
-    fetch('/api/auth/me')
-      .then((res) => {
-        if (!res.ok) {
-          if (typeof window !== 'undefined') sessionStorage.removeItem('sls_user');
-          router.push('/login');
-          return null;
-        }
-        return res.json();
-      })
-      .then((data) => {
-        if (!isMounted) return;
-        if (data?.user) {
-          setUser(data.user);
-          if (typeof window !== 'undefined') {
-            sessionStorage.setItem('sls_user', JSON.stringify(data.user));
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const verifySession = (attempt = 0) => {
+      fetch('/api/auth/me')
+        .then((res) => {
+          if (res.status === 401) {
+            if (typeof window !== 'undefined') sessionStorage.removeItem('sls_user');
+            router.push('/login');
+            return null;
           }
-        }
-        setLoading(false);
-      })
-      .catch(() => {
-        if (isMounted) {
-          if (typeof window !== 'undefined') sessionStorage.removeItem('sls_user');
-          router.push('/login');
-        }
-      });
+          if (!res.ok) {
+            // Transient DB / server wakeup (e.g. 503): retry once instead of logging user out
+            if (attempt < 1 && isMounted) {
+              retryTimer = setTimeout(() => verifySession(attempt + 1), 1500);
+            }
+            return null;
+          }
+          return res.json();
+        })
+        .then((data) => {
+          if (!isMounted) return;
+          if (data?.user) {
+            setUser(data.user);
+            if (typeof window !== 'undefined') {
+              sessionStorage.setItem('sls_user', JSON.stringify(data.user));
+            }
+            setLoading(false);
+          } else if (data === null) {
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (isMounted && attempt < 1) {
+            retryTimer = setTimeout(() => verifySession(attempt + 1), 1500);
+          } else if (isMounted) {
+            setLoading(false);
+          }
+        });
+    };
+
+    verifySession(0);
 
     return () => {
       isMounted = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [router]);
 
